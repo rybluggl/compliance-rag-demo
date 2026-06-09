@@ -1,0 +1,18 @@
+{
+  "name": "compliance-rag-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Public demo of a local-first compliance RAG pipeline: documents -> chunk -> embed -> MongoDB Vector Search -> hybrid retrieval -> local Llama 3 answer -> citation verification.",
+  "license": "MIT",
+  "main": "src/index.js",
+  "scripts": {
+    "demo": "node src/scripts/demo.js",
+    "ingest": "node src/scripts/ingest.js",
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mongodb": "^6.12.0"
+  }
+}

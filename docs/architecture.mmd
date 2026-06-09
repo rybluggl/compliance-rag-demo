@@ -1,0 +1,18 @@
+%% Local-first compliance RAG pipeline
+flowchart TD
+    A[Compliance documents<br/>OFAC-style · FATF · MiCA · AML/KYC] --> B[Parse + metadata detection<br/>jurisdiction · docType]
+    B --> C[Chunker<br/>800 chars · 200 overlap]
+    C --> D[Embeddings<br/>Ollama nomic-embed-text<br/>or offline mock]
+    D --> E[(Vector store<br/>MongoDB $vectorSearch<br/>or in-memory cosine)]
+
+    Q[User question] --> R{Hybrid retrieval}
+    E --> R
+    subgraph R[Hybrid retrieval]
+        R1[Vector search<br/>semantic]
+        R2[BM25 search<br/>lexical]
+        R3[Reciprocal Rank Fusion<br/>k = 60]
+    end
+    R --> F[Context builder<br/><= 4000 chars]
+    F --> G[LLM answer<br/>local Llama 3<br/>or offline mock]
+    G --> H[Citation verifier<br/>check Source + quotes vs chunks]
+    H --> I[Answer + sources + verification badge<br/>REST API / SSE / chat UI]

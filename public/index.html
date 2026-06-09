@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Compliance RAG — Demo</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0f1115; color: #e6e6e6; }
+    header { padding: 18px 24px; border-bottom: 1px solid #222; }
+    header h1 { margin: 0; font-size: 18px; }
+    header p { margin: 4px 0 0; color: #8a8f98; font-size: 13px; }
+    main { max-width: 860px; margin: 0 auto; padding: 24px; }
+    .row { display: flex; gap: 8px; }
+    input, button { font-size: 15px; padding: 12px 14px; border-radius: 8px; border: 1px solid #2a2e37; }
+    input { flex: 1; background: #1a1d24; color: #e6e6e6; }
+    button { background: #3b82f6; color: #fff; border: none; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .answer { margin-top: 20px; background: #161922; border: 1px solid #232733; border-radius: 10px; padding: 16px; white-space: pre-wrap; line-height: 1.55; min-height: 40px; }
+    .meta { margin-top: 12px; font-size: 13px; color: #8a8f98; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+    .ok { background: #16331f; color: #6ee7a0; }
+    .warn { background: #3a2a16; color: #f5c074; }
+    .src { display: inline-block; margin: 2px 4px 0 0; padding: 2px 8px; background: #1f2430; border-radius: 6px; font-size: 12px; }
+    .examples button { background: #1f2430; color: #cbd2dc; font-size: 13px; padding: 6px 10px; margin: 4px 4px 0 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛡️ Compliance RAG — Demo</h1>
+    <p>OFAC-style docs → hybrid retrieval (vector + BM25) → local Llama 3 answer → citation verification. Synthetic data; not legal advice.</p>
+  </header>
+  <main>
+    <div class="row">
+      <input id="q" placeholder="Ask a compliance question…" />
+      <button id="ask">Ask</button>
+    </div>
+    <div class="examples">
+      <button class="ex">What information must a VASP share under the Travel Rule?</button>
+      <button class="ex">Which crypto-asset categories does MiCA define?</button>
+      <button class="ex">What does enhanced due diligence apply to?</button>
+    </div>
+    <div id="answer" class="answer">Ask a question to see a grounded, cited answer.</div>
+    <div id="meta" class="meta"></div>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    async function ask(question) {
+      $('answer').textContent = '';
+      $('meta').innerHTML = '';
+      $('ask').disabled = true;
+      try {
+        const res = await fetch('/api/query/stream', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ question }),
+        });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '', sources = [];
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const events = buf.split('\n\n'); buf = events.pop();
+          for (const ev of events) {
+            const m = ev.match(/event: (\w+)\ndata: (.*)/s);
+            if (!m) continue;
+            const data = JSON.parse(m[2]);
+            if (m[1] === 'meta') sources = data.sources;
+            if (m[1] === 'token') $('answer').textContent += data.token;
+            if (m[1] === 'done') {
+              const v = data.verification;
+              const badge = v.verified
+                ? '<span class="badge ok">✓ citations verified</span>'
+                : '<span class="badge warn">⚠ ' + v.warnings.length + ' warning(s)</span>';
+              const srcs = sources.map((s) => '<span class="src">' + s.source + '</span>').join('');
+              $('meta').innerHTML = badge + ' &nbsp; ' + srcs + ' &nbsp; <em>' + data.timingMs + 'ms</em>';
+            }
+            if (m[1] === 'error') $('answer').textContent = 'Error: ' + data.error;
+          }
+        }
+      } finally { $('ask').disabled = false; }
+    }
+    $('ask').onclick = () => $('q').value.trim() && ask($('q').value.trim());
+    $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && $('q').value.trim()) ask($('q').value.trim()); });
+    document.querySelectorAll('.ex').forEach((b) => b.onclick = () => { $('q').value = b.textContent; ask(b.textContent); });
+  </script>
+</body>
+</html>
